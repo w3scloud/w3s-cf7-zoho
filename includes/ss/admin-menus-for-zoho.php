@@ -36,6 +36,7 @@ class AdminMenusForZoho {
     <h2>Zoho Auth Settings</h2>
     <hr />
     <form method="post">
+        <?php wp_nonce_field( ZohoAuthInfos::SAVE_NONCE_ACTION ); ?>
         <table class="zoho-auth-info">
             <tr>
                 <td colspan="2">
@@ -138,7 +139,7 @@ class AdminMenusForZoho {
                 </td>
             </tr>
             <?php
-		if ( $dataSet->getInfo( 'zoho_client_id' ) && $dataSet->getInfo( 'data_center' ) ) :
+		if ( $dataSet->getInfo( 'zoho_client_id' ) && in_array( $dataCenter, ZohoAuthInfos::allowedDataCenters(), true ) ) :
 			?>
             <tr>
                 <td>
@@ -146,9 +147,22 @@ class AdminMenusForZoho {
                 </td>
                 <td>
                     <?php
-				echo "<a href='https://accounts.zoho$dataCenter/oauth/v2/auth?scope=ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,aaaserver.profile.READ&client_id=$zcid&response_type=code&access_type=offline&prompt=consent&redirect_uri=$redirectURLEncoded'><b>Grant Access</b></a>";
+				$grantUrl = add_query_arg(
+					array(
+						'scope'         => 'ZohoCRM.modules.ALL,ZohoCRM.settings.ALL,aaaserver.profile.READ',
+						'client_id'     => rawurlencode( $zcid ),
+						'response_type' => 'code',
+						'access_type'   => 'offline',
+						'prompt'        => 'consent',
+						'redirect_uri'  => $redirectURLEncoded,
+						'state'         => wp_create_nonce( ZohoAuthInfos::OAUTH_NONCE_ACTION ),
+					),
+					'https://accounts.zoho' . $dataCenter . '/oauth/v2/auth'
+				);
+				echo "<a href='" . esc_url( $grantUrl ) . "'><b>Grant Access</b></a>";
 			?>
                 </td>
+        </tr>
                 <?php endif ?>
             <tr>
                 <td colspan="2">

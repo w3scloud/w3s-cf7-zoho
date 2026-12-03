@@ -482,7 +482,19 @@ class W3s_Cf7_Zoho_Admin {
 
 		if ( isset( $_GET['code'] ) ) {
 
-			
+			// Only a manage_options user coming back from Zoho with a valid OAuth state may change the auth settings.
+			if ( ! current_user_can( 'manage_options' ) || ! ZohoAuthInfos::isValidOAuthState( $_GET ) ) {
+				add_action( 'admin_notices', array( $this, 'admin_notice_on_error' ) );
+				return;
+			}
+
+			$accountURL = isset( $_GET['accounts-server'] ) ? esc_url_raw( wp_unslash( $_GET['accounts-server'] ) ) : '';
+			if ( ! ZohoAuthInfos::isAllowedAccountUrl( $accountURL ) ) {
+				add_action( 'admin_notices', array( $this, 'admin_notice_on_error' ) );
+				return;
+			}
+
+			$location = isset( $_GET['location'] ) ? sanitize_key( wp_unslash( $_GET['location'] ) ) : '';
 
 			$thisPageUrl = admin_url( 'edit.php?post_type=w3s_cf7&page=w3s-cf7-zoho' );
 
@@ -492,19 +504,17 @@ class W3s_Cf7_Zoho_Admin {
 
 				$apiBase = '';
 
-				if ( $_GET['location'] == 'us' ) {
+				if ( $location == 'us' ) {
 					$apiBase = 'https://www.zohoapis.com';
-				} elseif ( $_GET['location'] == 'eu' ) {
+				} elseif ( $location == 'eu' ) {
 					$apiBase = 'https://www.zohoapis.eu';
-				} elseif ( $_GET['location'] == 'cn' ) {
+				} elseif ( $location == 'cn' ) {
 					$apiBase = 'https://www.zohoapis.com.cn';
-				} elseif ( $_GET['location'] == 'in' ) {
+				} elseif ( $location == 'in' ) {
 					$apiBase = 'https://www.zohoapis.in';
 				} else {
 					$apiBase = 'https://www.zohoapis.com';
 				}
-
-				$accountURL = esc_url( $_GET['accounts-server'] );
 
 				$infos->setInfo( 'zoho_api_base_url', $apiBase )->storeInfo();// ss00
 				$infos->setInfo( 'zoho_account_url', $accountURL )->storeInfo();// ss00
@@ -518,7 +528,7 @@ class W3s_Cf7_Zoho_Admin {
 					'redirect_uri'     => $redirectURLEncoded,
 					'accounts_url'     => $accountURL,
 					'currentUserEmail' => $infos->getInfo( 'zoho_user_email' ),
-					'code'			   => sanitize_text_field( $_GET['code'] ),
+					'code'			   => sanitize_text_field( wp_unslash( $_GET['code'] ) ),
 					'code_use'		   => false,
 					'access_type'      => 'offline',
 					'apiVersion'       => 'v2',
@@ -551,7 +561,7 @@ class W3s_Cf7_Zoho_Admin {
 				add_action( 'admin_notices', array( $this, 'admin_notice_on_error2' ) );
 			}
 
-			echo "<script>setTimeout(function(){window.history.pushState(null, document.title, '$thisPageUrl');},500)</script>";
+			echo '<script>setTimeout(function(){window.history.pushState(null, document.title, ' . wp_json_encode( esc_url_raw( $thisPageUrl ) ) . ');},500)</script>';
 
 		}
 

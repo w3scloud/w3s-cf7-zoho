@@ -33,13 +33,50 @@ class ZohoAuthInfos {
 		return $this->infos[ $key ] ?? '';
 	}
 
+	const SAVE_NONCE_ACTION  = 'w3s_cf7_zoho_save_auth';
+	const OAUTH_NONCE_ACTION = 'w3s_cf7_zoho_oauth';
+
+	/**
+	 * Data center suffixes selectable on the settings page.
+	 */
+	public static function allowedDataCenters() {
+		return array( '.com', '.eu', '.com.au', '.in' );
+	}
+
+	/**
+	 * Only genuine Zoho accounts servers may receive the client secret / tokens.
+	 */
+	public static function isAllowedAccountUrl( $url ) {
+		return is_string( $url )
+			&& (bool) preg_match( '#^https://accounts\.(zoho\.(com|eu|in|com\.au|jp|com\.cn|uk|sa)|zohocloud\.ca)$#', $url );
+	}
+
+	/**
+	 * Validates the OAuth "state" value returned by Zoho (CSRF protection for the callback).
+	 */
+	public static function isValidOAuthState( $get ) {
+		return isset( $get['state'] )
+			&& wp_verify_nonce( sanitize_text_field( wp_unslash( $get['state'] ) ), self::OAUTH_NONCE_ACTION );
+	}
+
 	public function storeInfo( $data = null ) {
-		
+
 		if ( isset( $data['store_zoho_info'] ) ) {
-			$this->setInfo( 'data_center', sanitize_text_field( $data['data_center'] ) );
-			$this->setInfo( 'zoho_client_id', sanitize_text_field( $data['zoho_client_id'] ) );
-			$this->setInfo( 'zoho_client_secret', sanitize_text_field( $data['zoho_client_secret'] ) );
-			$this->setInfo( 'zoho_user_email', sanitize_text_field( $data['zoho_user_email'] ) );
+			if ( ! current_user_can( 'manage_options' ) ) {
+				wp_die( esc_html__( 'You are not allowed to do this.', 'w3s-cf7-zoho' ) );
+			}
+			check_admin_referer( self::SAVE_NONCE_ACTION );
+
+			$data        = wp_unslash( $data );
+			$data_center = sanitize_text_field( $data['data_center'] ?? '' );
+			if ( ! in_array( $data_center, self::allowedDataCenters(), true ) ) {
+				$data_center = '';
+			}
+
+			$this->setInfo( 'data_center', $data_center );
+			$this->setInfo( 'zoho_client_id', sanitize_text_field( $data['zoho_client_id'] ?? '' ) );
+			$this->setInfo( 'zoho_client_secret', sanitize_text_field( $data['zoho_client_secret'] ?? '' ) );
+			$this->setInfo( 'zoho_user_email', sanitize_email( $data['zoho_user_email'] ?? '' ) );
 			$this->setInfo( 'zoho_redirect_url', sanitize_text_field(  admin_url('edit.php?post_type=w3s_cf7&page=w3s-cf7-zoho') ) );
 			$store = update_option( '_zoho_auth_infos', serialize( $this->infos ) );
 			$this->message( $store );
@@ -54,9 +91,10 @@ class ZohoAuthInfos {
 	private function setAll() {
 		$infos = get_option( '_zoho_auth_infos' );
 		// $this->infos = array_merge($this->infos,unserialize($infos));
-		if ( $infos ) {
-			foreach ( unserialize( $infos ) as $k => $v ) {
-				if ( ! $this->infos[ $k ] ) {
+		$infos = is_string( $infos ) ? unserialize( $infos, array( 'allowed_classes' => false ) ) : $infos;
+		if ( is_array( $infos ) ) {
+			foreach ( $infos as $k => $v ) {
+				if ( array_key_exists( $k, $this->infos ) && ! $this->infos[ $k ] ) {
 					$this->infos[ $k ] = $v;
 				}
 			}
@@ -94,11 +132,15 @@ class ZohoAuthInfos {
 	public function refreshToken($get)
     {
 		if(isset($get['code'])){
-			
+			if ( ! current_user_can( 'manage_options' ) || ! self::isValidOAuthState( $get ) || ! self::isAllowedAccountUrl( $this->infos['zoho_account_url'] ) ) {
+				$this->message( false );
+				return;
+			}
+
 			$postInput = [
 				'client_id' => $this->infos['zoho_client_id'],
 				'client_secret' => $this->infos['zoho_client_secret'],
-				'code' => $get['code'],
+				'code' => sanitize_text_field( wp_unslash( $get['code'] ) ),
 				'redirect_uri' => $this->infos['zoho_redirect_url'],
 				'grant_type' => 'authorization_code',
 			];
@@ -129,6 +171,10 @@ class ZohoAuthInfos {
     {
 	
 		if(time() > $this->infos['expires_in']  ){
+			// Never send the client secret / refresh token anywhere but Zoho.
+			if ( ! self::isAllowedAccountUrl( $this->infos['zoho_account_url'] ) ) {
+				return $this->infos;
+			}
 
 			$postInput = [
 				'client_id' => $this->infos['zoho_client_id'],
@@ -155,32 +201,6 @@ class ZohoAuthInfos {
 			} 
 		}
 		return $this->infos;
-       
-    }
-	public function zohoGet($module, $quary = [], $response = 'data')
-    {
-		$setting = $this->infos;
-        $apiURL = $setting['zoho_api_base_url'].'/crm/v2/'.$module;
-
-        $headers = [
-            'Authorization' => 'Zoho-oauthtoken '.$setting['access_token'],
-            'Content-Type' => 'application/json',
-        ];
-		$ch = curl_init($apiURL);
-		curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-		curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-		$response = curl_exec($ch);
-		$statusCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-		curl_close($ch);
-		var_dump($apiURL);
-		var_dump($headers);
-		if ($statusCode === 200) {
-			$responseBody = json_decode($response, true);
-			$result = isset($responseBody[$response]) ? $responseBody[$response] : null;
-			return $result;
-		}
-		return null;
-
        
     }
 	public function zohoFields($module)
