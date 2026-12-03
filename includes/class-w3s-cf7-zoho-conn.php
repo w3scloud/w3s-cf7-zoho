@@ -478,7 +478,8 @@ class W3s_Cf7_Zoho_Conn {
 		$getConfig = get_option( '_zoho_config' );// ss00
 		if ( $getConfig ) {
 			$this->auth       = true;
-			$this->zohoConfig = unserialize( $getConfig );
+			$config           = is_string( $getConfig ) ? unserialize( $getConfig, array( 'allowed_classes' => false ) ) : $getConfig;
+			$this->zohoConfig = is_array( $config ) ? $config : array();
 		} else {
 			$this->auth = false;
 		}
